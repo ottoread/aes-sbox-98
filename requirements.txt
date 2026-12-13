@@ -1,0 +1,2 @@
+# Python 3.10 or newer; tested with 3.13. Everything except invsat.py uses only the standard library.
+python-sat>=1.8

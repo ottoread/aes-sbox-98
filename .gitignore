@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.drup
+*.drup.cnf
+*.log
+out/sat/
+reference/boyar/
