@@ -36,9 +36,31 @@ What it is and is not:
   basis, a search over bases, and a gate-preserving local search that finishes
   the circuit.
 - "GE" here is a weighted gate count from a fixed table, not a synthesis
-  result. A first experiment with a synthesis tool and an open 45 nm library
-  is recorded in `docs/HANDOFF.md` (sections 4s, 4t) but is not written up
-  here; in it the own-pipeline circuit is not the smallest.
+  result. The table below repeats the count with the cell areas of a real
+  open library; under open-source resynthesis (Yosys/ABC) the own-pipeline
+  circuit does worse than Maximov and Ekdahl's (`docs/HANDOFF.md`, section 4s).
+- All of this is for cells with two inputs plus MUX. With richer cells
+  (3-input XOR, AND-OR-INVERT and similar), Feng, Zhao, Ye and Feng (2025)
+  report an S-box of 93 gates and 171.00 GE in Nangate 45 nm. I have not
+  obtained or checked that circuit, and it is not comparable cell for cell.
+
+**Cell-for-cell area in Nangate 45 nm** (each gate mapped to its own cell, no
+resynthesis; NAND2 = 1 GE, NOR2 1.00, XOR2/XNOR2 2.00, MUX2 2.33):
+
+| Circuit | Cells | 2019 table (GE) | Nangate 45 nm (GE) |
+|---|---|---|---|
+| Calistra 101 + the walk here (derived) | 98 | 188.44 | 167.00 |
+| Calistra 101 as published | 101 | 191.44 | 169.00 |
+| **This work, own pipeline** | 98 | 191.10 | 170.3 |
+| Maximov–Ekdahl, constant-free form (section 2) | 102 | 192.44 | 171.3 |
+| Calistra 105 + the walk here (derived) | 97 | 192.76 | 172.3 |
+| Maximov–Ekdahl as published | 102 | 195.10 | 174.00 |
+| Jain 106 | 106 | 201.76 | 178.00 |
+| Boyar–Peralta 113 | 113 | 220.73 | 194.00 |
+
+In this library a MUX costs more than an XOR, so Calistra's published
+XOR/AND circuit is smaller in area than the own-pipeline circuit, and the
+lead over Maximov and Ekdahl's circuit is 1 to 3.7 GE.
 
 Everything needed to check these statements is in the repository: the circuit,
 the checker, two further simulators, and the reference circuits.
@@ -106,8 +128,12 @@ Notes:
   `reference/derived/me_102_noconst.txt`, is still 102 cells and depth 24
   (57 XOR, 7 XNOR, 28 NAND, 6 NOR, 4 MUX), passes the three simulators, and
   costs **192.44 GE** instead of 195.10. It is a derivative of their circuit,
-  not a new design, and I have not seen it stated elsewhere (I did not
-  search specifically for it).
+  not a new design. Neither ingredient is new: Wei et al. (2025) already
+  give a GF(16) inverter with no constant-input multiplexers (10 cells,
+  16.65 GE; put into this circuit it gives 193.44 GE), and absorbing an
+  inversion into an XOR to make an XNOR is standard, as in Boyar and
+  Peralta's circuit. I have not seen this particular 9-cell form or the
+  192.44 figure stated, but did not search exhaustively.
 - Calistra Labs cite a 101-gate, depth-44 circuit from another project
   ("Few Shots"). I did not obtain or check that circuit. The comparison still
   covers it, on Calistra's description of it as 101 XOR/XNOR/AND gates with
@@ -440,8 +466,21 @@ proof, and the commands to regenerate and re-check it.
   linear change of coordinates allowed for free, the answer may differ; that
   search (`invsat.py` without `--fixed`) did not finish.
 - It is a statement about the inverter alone, not about the S-box.
-- I found no published minimum for this, but did not read the tables of
-  Stoffelen (2016) or Zhang and Huang (2023), the most likely place for one.
+- Prior work. The closest I found is Feng, Zhao, Ye and Feng, "Optimizing
+  AES S-Box Implementation: A SAT-Based Approach with Tower Field
+  Representations", Computers, Materials & Continua 83(1), 2025
+  (doi 10.32604/cmc.2025.059882). They use SAT to minimise the *area* of the
+  same inverter (normal basis, taken from Maximov and Ekdahl) in Nangate
+  45 nm, with at most 9 gates and a richer cell set (3- and 4-input cells
+  such as AND-OR-INVERT), and report 15.33 GE. Their procedure implies
+  minimality in their model, but the text I read reports no unsatisfiability
+  result and no proof certificate. So the question here is different (cell
+  count, 2-input cells plus MUX, with a checked certificate), and their
+  inverter is smaller in area than either one above. I read their text but
+  not their tables, which are images.
+- Zhang and Huang (ePrint 2023/1721) optimise S-boxes of ciphers such as
+  Ascon and RECTANGLE by SAT; going by the abstract it does not treat the
+  GF(16) inverter. I did not read it in full, nor Stoffelen (2016).
 
 **The 8-cell circuit.** Inputs x0, x1, x2 plain and n3 = NOT x3; NMUX is an
 inverted MUX; outputs y0..y3 equal those of Maximov and Ekdahl's `inv.a`:
@@ -486,6 +525,10 @@ circuit above is the corrected form and was checked on all 16 inputs.
   trick in the first multiplier, the GE table, the 102-cell reference circuit.
 - S. Jain, `gf2m-circuits` (Apache-2.0) and the accompanying 2026 preprint:
   the gate-preserving walk idea and the 106-gate circuit.
+- Z. Wei, S. Sun, F. Liu, L. Hu, Z. Zhang, "Technology-Dependent Synthesis
+  and Optimization of Circuits for Small S-boxes", IACR Communications in
+  Cryptology 1(4) (doi 10.62056/akmpdkp10): the constant-free 10-cell
+  inverter cited in section 2.
 - Calistra Labs, `verified-constructions` (MIT): the 101–113-gate circuits
   used in sections 2, 6 and 7.
 - The "Few Shots" project, pull request 31 (CC0): the 101-gate, depth-44
