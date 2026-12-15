@@ -43,6 +43,13 @@ What it is and is not:
   (3-input XOR, AND-OR-INVERT and similar), Feng, Zhao, Ye and Feng (2025)
   report an S-box of 93 gates and 171.00 GE in Nangate 45 nm. I have not
   obtained or checked that circuit, and it is not comparable cell for cell.
+  Their 171.00 is also not on the same scale as the Nangate column below:
+  their text prices Maximov and Ekdahl's circuit at 178.00 GE, counting a
+  MUX as 3 GE, where the table below has 174.00 with a MUX at 2.33 (the
+  area of MUX2_X1 over NAND2_X1). With a MUX at 3, the own-pipeline circuit
+  is 175.00 GE and the circuit derived from Calistra's 101 is 169.00, so on
+  their scale the first is above their 171.00 and the second slightly below.
+  I do not know how their figures for 3- and 4-input cells were obtained.
 
 **Cell-for-cell area in Nangate 45 nm** (each gate mapped to its own cell, no
 resynthesis; NAND2 = 1 GE, NOR2 1.00, XOR2/XNOR2 2.00, MUX2 2.33):
