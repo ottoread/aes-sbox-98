@@ -447,6 +447,150 @@ outputs become linear in the signals.
   before 7/8 are realistic.
 - Background runs die if the app session ends; for long ones use a terminal.
 
+## 4q. SAT results on the inverter (13 Dec 2026, 21:10)
+
+- `invsat.py --strict`: library cells only (AND/OR/NAND/NOR/XOR/XNOR/MUX/NMUX),
+  each input in one polarity, free output inversion.
+- Fixed (M–E) coordinates: R=7 UNSAT under the GENEROUS rules (1111 s, DRUP
+  proof `out/sat/fixed7.drup`, unchecked); R=8 SAT generous (432 s);
+  **R=8 SAT strict (707 s)**; R=9 SAT strict (810 s).
+  => in these coordinates the inverter needs EXACTLY 8 cells.
+- The strict 8-cell inverter (`out/sat/strict8.log`), reading x0, x1, x2 and
+  n3 = NOT x3; NMUX(s,a,b) = NOT(a if s=0 else b):
+    t0 = XOR(x2, n3)        t1 = NMUX(x0, n3, t0)   t2 = XOR(x1, t1)
+    t5 = NMUX(n3, t1, t2)
+    y0 = MUX(x2, t1, t5)    y1 = MUX(t0, t2, x2)
+    y2 = MUX(x0, x1, t5)    y3 = MUX(t1, t2, x0)   (same y as make_tower.core_mux)
+  Re-verified by direct truth-table evaluation (True). 2 XOR + 2 NMUX + 4 MUX
+  = 18.64 GE, vs 15.65 GE for the 9-cell one: fewer cells, MORE area.
+  BUG NOTE: in `--fixed` mode invsat.py prints output polarity reversed
+  ("y = t" means NOT t and vice versa); the encoding itself is consistent,
+  only the printout is wrong. The form above is the corrected one.
+- Any-basis R=6 (pid 22852): no answer after 45 min; lost at the PC restart.
+  Better plan if resumed: loop over input bases up to symmetry outside the
+  solver, outputs free inside.
+- Not done: add the 8-cell inverter to make_tower (`--inv mux8`) and rerun the
+  search (would target cells, not GE); independent check of the DRUP proof;
+  GE-minimal inverter search.
+
+## 4r. Wei et al. reconciled (15 Dec 2026)
+
+Wei, Sun, Liu, Hu, Zhang, "Technology-Dependent Synthesis and Optimization of
+Circuits for Small S-boxes", IACR Communications in Cryptology 1(4),
+doi 10.62056/akmpdkp10. Read from the PDF text.
+- They optimise 3/4-bit S-boxes per cell library; for AES ONLY the 4-bit
+  inverter of M–E's tower (LUT 0,c,8,4,3,a,7,6,2,d,5,e,1,9,b,f). No full
+  AES S-box circuit or total is printed; "lightest AES S-box" is by
+  substitution into M–E.
+- Same GE table as ours (STD90/MDL90 350nm; NAND/NOR 1.00, MUX 2.33).
+- Their inverter: 1 NOR + 4 NAND + 1 XNOR + 4 MUX = 10 cells, 16.65 GE.
+  M–E's as they print it: NAND + NOR + XNOR + 6 MUX (two with constant 1)
+  = 9 cells, 18.31 GE. Both re-evaluated here: both match the LUT.
+- Our `make_tower.core_mux` is the same function (equal to the LUT under a
+  relabelling of inputs/outputs).
+- Our form (2 NOR, 2 NAND, 1 XOR, 4 MUX, two inputs read inverted) = 9 cells,
+  15.65 GE: 1.00 GE below Wei's, IF inverted inputs are free. They are free
+  inside our S-box (0 NOT gates, XOR->XNOR upstream). As a standalone block
+  with plain inputs it needs 2 NOT (+1.34) = 16.99 GE, i.e. worse than Wei's.
+- Implied full S-box for Wei: M–E 195.10 - 1.66 = 193.44 GE, 103 cells.
+  Ours 191.10 GE / 98 cells; Calistra-derived 188.44 GE.
+- SAT 8-cell inverter: 18.64 GE (worse than all three on area).
+
+## 4s. Real-library area: Yosys + Nangate 45nm (15 Dec 2026)
+
+- `pip install yowasp-yosys` (Yosys 0.71). Liberty file from
+  OpenROAD-flow-scripts: `reference/nangate45/NangateOpenCellLibrary_typical.lib`
+  (6.7 MB; Nangate copyright header, check its licence before redistributing).
+- `synth_area.py files... [--keep DIR]`: "direct" = each gate -> its cell
+  (after ge.to_nand; NMUX = MUX2+INV), "yosys" = `synth -flatten; abc -liberty`.
+  Nangate45 GE (NAND2 = 0.798 um^2): INV 0.67, NOR2 1.00, AND2/OR2 1.33,
+  **XOR2/XNOR2 2.00, MUX2 2.33** (so MUX is dearer than XOR here).
+- `reference/derived/me_with_wei_inverter.txt`: M–E 102 with Wei's inverter;
+  checker CORRECT, 103 cells, 193.44 GE on the M–E table (as predicted).
+
+| circuit | cells | M–E table | direct N45 | yosys default | abc area script |
+|---|---|---|---|---|---|
+| Calistra 101 + our walk | 98 | 188.44 | 167.00 | 192.00 | 177.00 |
+| Calistra 101 published | 101 | 191.44 | 169.00 | 188.67 | 174.67 |
+| own pipeline | 98 | 191.10 | 170.33 | 210.67 | 184.33 |
+| M–E + Wei inverter | 103 | 193.44 | 172.33 | 194.00 | 180.00 |
+| Calistra 105 + our walk | 97 | 192.76 | 172.33 | 187.00 | – |
+| M–E 102 | 102 | 195.10 | 174.00 | 200.33 | 181.00 |
+| Jain 106 | 106 | 201.76 | 178.00 | 192.33 | – |
+| Boyar 113 | 113 | 220.73 | 194.00 | 210.00 | – |
+
+- Direct mapping: same order as the M–E table except that Calistra's
+  published XOR/AND 101 now beats our own circuit (MUX costs more than XOR).
+  Own still beats M–E (by 3.67 GE) and M–E+Wei (by 2.00).
+- Yosys/ABC ALWAYS gives more area than direct mapping: ABC converts to an
+  AND-inverter graph and loses the XOR/MUX structure. Under it our own
+  circuit is the WORST of the modern ones (210.67 default, 184.33 with an
+  area script vs M–E 181.00). So: we win on cell count and on direct cell
+  mapping, we do NOT win under open-source resynthesis. No commercial-tool
+  result exists for any of these from us.
+- Logs: `out/synth_run1.log`, Verilog and Yosys logs in `out/synth/`.
+
+## 4t. Nangate-scored walk (15 Dec 2026) — no gain
+
+- `ge.py --table n45` and `walk_cells.py --n45` (XOR/XNOR 2.00, MUX 2.33,
+  NAND/NOR 1.00, NMUX 3.00; AND absorbed only if it feeds <= 3 XORs; NMUX
+  feeding only XORs becomes MUX for free). Output `out/n45_walk/`.
+  ge.py n45 figures match synth_area.py direct mapping.
+- Run: 62 smallest walked mux builds, 200 s, patience 120
+  (`out/n45_walk_run1.log`): best 170.31 x2, 170.32 x2; 9 runs in the 170s,
+  nothing below. Identical to the existing best (`out/own_best_ge.txt`,
+  170.31 direct N45). Targets 169.00 / 167.00 NOT reached.
+- The 100-gate, 4-MUX circuits score 170.32: two different shapes, same
+  area. Re-scoring alone does not help; agreed with the user to stop here.
+- Final standing (own pipeline): 98 cells; 191.10 GE (M–E table);
+  170.31 GE direct Nangate45; behind Calistra 101 published (169.00) and
+  Calistra 101 + our walk (167.00) on Nangate, ahead of M–E (174.00) and
+  M–E + Wei inverter (172.33).
+
+## 4u. The 7-cell proof is CHECKED (15 Dec 2026)
+
+- Compiler: `winget install BrechtSanders.WinLibs.POSIX.UCRT` (GCC 16.2, user
+  scope, no restart); gcc.exe under
+  `%LOCALAPPDATA%\Microsoft\WinGet\Packages\BrechtSanders.WinLibs.POSIX.UCRT_*\mingw64\bin`.
+  (So the "no C compiler" note in section 4b is out of date.)
+- drat-trim source (Heule, MIT) in `reference/drat-trim/`. Windows build from
+  `out/sat/tools/drat-trim-win64.c`: mechanical port, every `long` ->
+  `long long` and %li/%ld/%lu formats widened (32-bit long on Windows);
+  compiled with `-O2 -Dgetc_unlocked=_getc_nolock`.
+- Checker tests on the 6-cell proof: genuine -> VERIFIED; proof with 2000
+  lines cut -> NOT VERIFIED; formula minus one clause -> NOT VERIFIED.
+- **`out/sat/fixed7.drup` against `fixed7.drup.cnf`: s VERIFIED** (1380 s;
+  6419 of 8913 clauses and 5.29M of 10.26M lemmas in the core). Log
+  `out/sat/fixed7.check.log`. R=6 also VERIFIED (`fixed6.drup`).
+- Claim now supported: in M–E's coordinates, no circuit of 7 cells (any
+  2-input function, or MUX with either data input inverted; free input and
+  output inversion) computes the GF(16) inverter; an 8-cell circuit of real
+  library cells exists (4q). Remaining trust: that invsat.py's encoding
+  means what it says (it finds correct circuits at 8 and 9; not reviewed by
+  anyone else). Still open: other bases.
+
+## 4v. Our search on Maximov–Ekdahl's 102 and Boyar's 113 (15 Dec 2026, side session)
+
+- `reference/derived/me_102_noconst.txt`: M–E 102 with inv.a rewritten
+  without constants (X0, X2 produced inverted; 2 constant MUXes -> 2 NANDs).
+  Checker CORRECT, 102 cells, **192.44 GE** (M–E table), **171.32** (N45).
+  No search involved. Against THIS version our own circuit leads by only
+  1.34 GE (191.10) and 1.01 GE (170.31).
+- Inputs prepared in `out/pub/` (NAND/NOR feeding XORs turned back into
+  AND/OR so the walk sees absorbable ANDs).
+- walk.py, 8 seeds, 100 s (`out/pub_walk_run1.log`): M–E 102 -> 102,
+  M–E+Wei 103 -> 103, Boyar 113 -> 110 (all seeds).
+- walk_cells in cells / --ge / --n45 modes, 2 seeds, 150 s
+  (`out/pub_cells_run1.log`):
+  M–E 102: no change in any mode (102 cells, 192.44, 171.32).
+  M–E + Wei: no change (103, 193.44, 172.32).
+  Boyar 113: 113 -> **101 cells / 203.74 GE / 180.97 N45**
+  (`out/n45_walk/180.97_110_SLP_AES_113_s302_s312.txt`, verified x3); also
+  102 cells / 205.74 at depth 29. From 220.73 GE / 194.00 N45.
+- Reading: the search improves every XOR/AND circuit it has been given
+  (Boyar, Jain, Calistra, ours) and finds NOTHING on M–E's, which already
+  uses MUXes and exhaustively searched linear layers.
+
 ## 5. Honest expectations
 
 Strong groups with SAT solvers have worked on this for 20 years, so beating

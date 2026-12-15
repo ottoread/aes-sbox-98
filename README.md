@@ -1,6 +1,6 @@
 # A 98-cell AES S-box circuit, with a checker
 
-*Version 1, 13 December 2026. Author: Otto Read. Contact: open an issue on the repository.*
+*Version 1, 13 December 2026; updated 15 December 2026 (sections 2, 6, 8). Author: Otto Read. Contact: open an issue on the repository.*
 
 *Tools: the code was written with Claude Code (an AI coding assistant) under the author's direction. Every result is checked by the included simulators, not taken on the assistant's word.*
 
@@ -16,7 +16,10 @@ What it is and is not:
 - It is smaller than the smallest circuit in the peer-reviewed literature that
   I know of, the 102-cell "forward bonus" circuit of Maximov and Ekdahl
   (TCHES 2019), on both cell count (98 vs 102) and their own area measure
-  (191.10 vs 195.10 GE).
+  (191.10 vs 195.10 GE). Most of that GE margin is not due to the search:
+  rewriting their inverter without its two constant inputs, with no other
+  change, brings their circuit to 192.44 GE at the same 102 cells (section 2).
+  Against that form the margin is 1.34 GE.
 - It is smaller, on both cells and GE, than every circuit published by others
   that I know of, including Calistra Labs' 101-gate circuit (101 cells,
   191.44 GE, and no MUX at all). The margin on GE is small: 0.34.
@@ -33,7 +36,9 @@ What it is and is not:
   basis, a search over bases, and a gate-preserving local search that finishes
   the circuit.
 - "GE" here is a weighted gate count from a fixed table, not a synthesis
-  result. No circuit in this note has been put through a synthesis tool.
+  result. A first experiment with a synthesis tool and an open 45 nm library
+  is recorded in `docs/HANDOFF.md` (sections 4s, 4t) but is not written up
+  here; in it the own-pipeline circuit is not the smallest.
 
 Everything needed to check these statements is in the repository: the circuit,
 the checker, two further simulators, and the reference circuits.
@@ -93,6 +98,16 @@ Notes:
   helper gate and counts 103 where they count 102. The GE figure above is for
   their 102. Run on the transcription, `ge.py` prints 197.43 GE and 103 cells;
   subtracting the helper gate (one XNOR, 2.33 GE) gives 195.10 and 102.
+- **Constant-free form of the Maximov–Ekdahl circuit.** Their inverter
+  `inv.a` can be rearranged to read two of its four inputs inverted (the
+  same rearrangement as `--inv mux` in section 3.1). The two XORs that
+  produce those inputs become XNORs, and the two MUXes with a constant-1
+  input become NANDs. The result,
+  `reference/derived/me_102_noconst.txt`, is still 102 cells and depth 24
+  (57 XOR, 7 XNOR, 28 NAND, 6 NOR, 4 MUX), passes the three simulators, and
+  costs **192.44 GE** instead of 195.10. It is a derivative of their circuit,
+  not a new design, and I have not seen it stated elsewhere (I did not
+  search specifically for it).
 - Calistra Labs cite a 101-gate, depth-44 circuit from another project
   ("Few Shots"). I did not obtain or check that circuit. The comparison still
   covers it, on Calistra's description of it as 101 XOR/XNOR/AND gates with
@@ -337,6 +352,30 @@ under the GE table (188.44), but they are small improvements to circuits
 designed by others, and the credit for the circuits belongs to their authors.
 All three were verified by the three simulators.
 
+**The same search on the two older reference circuits** (added 15 December):
+
+| Starting circuit | Before | After |
+|---|---|---|
+| Boyar–Peralta 113 gates | 113 cells, 220.73 GE | 101 cells, 203.74 GE, depth 33 |
+| Maximov–Ekdahl 102, constant-free form (section 2) | 102 cells, 192.44 GE | no change |
+
+- On the Boyar–Peralta circuit the plain walk reaches 110 gates on all eight
+  seeds, and the cells walk then reaches 101–102 cells. The 101-cell result
+  was verified by the three simulators. It is not included as a file because
+  the starting circuit is not redistributed here (section 10).
+- On the Maximov–Ekdahl circuit nothing was found: 102 cells on all eight
+  seeds of the plain walk (100 s each) and no change in the cells or GE walk
+  (two seeds, 150 s each).
+- So the search improves every XOR/AND circuit it has been given, mostly by
+  introducing multiplexers, and does not improve the one circuit that
+  already uses multiplexers and has exhaustively searched linear layers. It
+  should not be described as better than their method.
+
+To reproduce: `python to_and.py FILE` turns NAND/NOR gates that feed only
+XORs back into AND/OR (free, re-checked) and writes `out/pub/`; then
+`python walk.py out/pub/FILE --seconds 100 --seeds 8` and
+`python walk_cells.py FILES [--ge]`.
+
 ## 7. Why the circuits differ: structure
 
 `anatomy.py` assigns each gate a non-linear level and reports at which level
@@ -357,28 +396,75 @@ the norm x^17 and its inverse become linear in the available signals. Findings:
   norm bits and two XORs of them); with four inputs it would cost 10 cells
   against 9 for Maximov–Ekdahl's.
 
-## 8. Work in progress: how small can the GF(16) inverter be?
+## 8. How small can the GF(16) inverter be?
 
 `invsat.py` encodes "is there a circuit of exactly R cells for the GF(16)
-inverter?" as a SAT problem (python-sat, CaDiCaL). Rules: a cell is any
-2-input Boolean function or a multiplexer with optionally inverted data
-inputs; inverted inputs and outputs are free. The gate set is a superset of
-the real cell library, so a "no" answer also holds for the real library.
+inverter?" as a SAT problem (python-sat, CaDiCaL). Two rule sets are used:
 
-Results so far, for the inverter in Maximov and Ekdahl's coordinates:
+- **Generous** (default): a cell is any 2-input Boolean function, or a
+  multiplexer with either data input optionally inverted; inverted inputs and
+  outputs are free. This is a superset of the real cell library, so a "no"
+  answer also holds for the real library.
+- **Strict** (`--strict`): only AND, OR, NAND, NOR, XOR, XNOR, MUX, NMUX, and
+  each of the four inputs is available in one polarity only.
 
-| Cells | Answer |
-|---|---|
-| 4 | no circuit exists |
-| 6 | no circuit exists |
-| 7 | no circuit exists (solver time about 19 minutes; DRUP proof written, not yet checked by an independent proof checker) |
-| 8 | running |
-| 9 | exists (the circuit used in this note) |
+Results, for the inverter in Maximov and Ekdahl's coordinates (`--fixed`):
 
-No minimality claim is made here. Whether 8 cells suffice is open in this
-work, as is the same question when any linear change of coordinates is
-allowed. I found no published answer, but did not read the tables of
-Stoffelen (2016) or Zhang and Huang (2023), the most likely place for one.
+| Cells | Rules | Answer |
+|---|---|---|
+| 4 | generous | no circuit exists |
+| 6 | generous | no circuit exists; proof checked by drat-trim |
+| 7 | generous | **no circuit exists; proof checked by drat-trim** |
+| 8 | strict | exists (below) |
+| 9 | strict | exists (the circuit used in this note) |
+
+So in these coordinates the minimum is exactly 8 cells.
+
+**What was checked.** For 7 cells the solver took about 19 minutes and wrote
+a DRUP proof of 20,359,915 lines (1.67 GB). drat-trim (M. Heule, MIT)
+verified it against the formula in 1,380 s: `s VERIFIED`. Before that, the
+checker itself was tested on the 6-cell proof: the genuine proof was
+accepted, and it was rejected both with 2,000 lines removed and with one
+clause removed from the formula. The proof is too large to host here; the
+`proof/` folder has the formula, the checker's output, the SHA-256 of the
+proof, and the commands to regenerate and re-check it.
+
+**What this does not show.**
+
+- The checker confirms that the formula has no solution. That the formula
+  correctly says "a 7-cell inverter exists" rests on `invsat.py`, which has
+  not been reviewed by anyone else. In its favour: the same encoding finds
+  circuits at 8 and 9 cells, and those are confirmed correct by direct
+  evaluation.
+- It is for one coordinate system. With another basis for GF(16), or a
+  linear change of coordinates allowed for free, the answer may differ; that
+  search (`invsat.py` without `--fixed`) did not finish.
+- It is a statement about the inverter alone, not about the S-box.
+- I found no published minimum for this, but did not read the tables of
+  Stoffelen (2016) or Zhang and Huang (2023), the most likely place for one.
+
+**The 8-cell circuit.** Inputs x0, x1, x2 plain and n3 = NOT x3; NMUX is an
+inverted MUX; outputs y0..y3 equal those of Maximov and Ekdahl's `inv.a`:
+
+```
+t0 = XOR(x2, n3)
+t1 = NMUX(x0, n3, t0)
+t2 = XOR(x1, t1)
+t5 = NMUX(n3, t1, t2)
+y0 = MUX(x2, t1, t5)
+y1 = MUX(t0, t2, x2)
+y2 = MUX(x0, x1, t5)
+y3 = MUX(t1, t2, x0)
+```
+
+It has one cell fewer than the 9-cell inverter but more area: 2 XOR and
+6 MUX/NMUX cost 18.64 GE, against 15.65 GE for the 9-cell form used here
+(2 NOR, 2 NAND, 1 XOR, 4 MUX). It is not used in any circuit in this note.
+
+A known flaw: in `--fixed` mode `invsat.py` prints the polarity of each
+output reversed ("y = t" means NOT t). The encoding is not affected; the
+circuit above is the corrected form and was checked on all 16 inputs.
+
 ## 9. Limitations
 
 - Size only; depth 29.
@@ -433,6 +519,9 @@ by Calistra Labs and carry that attribution.
 | `walk.py`, `walk_cells.py`, `cells_scan.py` | local search |
 | `anatomy.py` | structural analysis |
 | `invsat.py` | SAT search for the inverter |
+| `proof/` | formula, checker output and instructions for the 7-cell impossibility proof (section 8) |
+| `to_and.py` | NAND/NOR back to AND/OR, to prepare a circuit for the walk (section 6) |
+| `reference/derived/me_102_noconst.txt` | Maximov–Ekdahl's circuit with a constant-free inverter (section 2) |
 | `reference/` | third-party circuits converted to the checker's format, with their licences; see `reference/README.md` |
 | `docs/HANDOFF.md` | full working log with every run and number (its dates after 13 December are off by one or two days) |
 | `convert_ref.py`, `verify.ps1` | format converter for third-party listings; an extra XOR/AND-only simulator in PowerShell |

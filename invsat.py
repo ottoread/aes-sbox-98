@@ -71,12 +71,21 @@ class Enc:
                 self.add(*[self.xor([rows[j][m] for j in S]) for m in range(N)])
 
 
-def encode(R, fixed):
+def encode(R, fixed, strict=False):
     e = Enc()
     nsig = N + R
     v = [[e.var() for _ in range(ROWS)] for _ in range(nsig)]
     info = {}
-    if fixed:
+    if fixed and strict:                    # each input available in ONE polarity
+        pol = [e.var() for _ in range(N)]
+        info["pol"] = pol
+        for k in range(N):
+            for x in range(ROWS):
+                if (x >> k) & 1:
+                    e.add(v[k][x], pol[k]); e.add(-v[k][x], -pol[k])
+                else:
+                    e.add(-v[k][x], pol[k]); e.add(v[k][x], -pol[k])
+    elif fixed:
         for k in range(N):
             for x in range(ROWS):
                 e.equal_const(v[k][x], (x >> k) & 1)
@@ -107,6 +116,10 @@ def encode(R, fixed):
                     e.add(-sel[k][j], -w[k][x], v[j][x])
                     e.add(-sel[k][j], w[k][x], -v[j][x])
         e.add(T, sel[2][0])                 # third operand unused by 2-input cells
+        if strict:                          # library cells only
+            e.add(T, -tab[1], tab[2]); e.add(T, tab[1], -tab[2])      # symmetric
+            e.add(T, tab[0], tab[1], tab[3]); e.add(T, -tab[0], -tab[1], -tab[3])
+            e.add(-T, -pa, pb); e.add(-T, pa, -pb)                    # MUX or NMUX
         for j0 in range(g):                 # 2-input: operands in increasing order
             for j1 in range(j0 + 1):
                 e.add(T, -sel[0][j0], -sel[1][j1])
@@ -160,6 +173,8 @@ def decode(model, info, R):
     val = lambda x: model[x - 1] > 0
     names = [f"x{k}" for k in range(N)] + [f"t{i}" for i in range(R)]
     lines = []
+    if "pol" in info:
+        lines.append("# inputs supplied inverted: " + str([k for k in range(N) if val(info['pol'][k])]))
     if "A" in info:
         for k in range(N):
             lines.append(f"# x{k} = XOR of original inputs {[m for m in range(N) if val(info['A'][k][m])]}")
@@ -184,16 +199,18 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="exact synthesis of the GF(16) inverter")
     ap.add_argument("R", type=int)
     ap.add_argument("--fixed", action="store_true")
+    ap.add_argument("--strict", action="store_true",
+                    help="only AND/OR/NAND/NOR/XOR/XNOR/MUX/NMUX; each input in one polarity")
     ap.add_argument("--solver", default="cadical153")
     ap.add_argument("--proof")
     a = ap.parse_args()
-    e, info = encode(a.R, a.fixed)
+    e, info = encode(a.R, a.fixed, a.strict)
     t0 = time.time()
     kw = {"with_proof": True} if a.proof else {}
     with Solver(name=a.solver, bootstrap_with=e.cl, **kw) as s:
         sat = s.solve()
         dt = time.time() - t0
-        mode = "fixed coordinates" if a.fixed else "any linear coordinates"
+        mode = ("fixed coordinates" if a.fixed else "any linear coordinates") + (", strict cells" if a.strict else "")
         print(f"R={a.R}, {mode}: {e.n} vars, {len(e.cl)} clauses -> "
               f"{'SAT' if sat else 'UNSAT'} in {dt:.1f}s", flush=True)
         if sat:

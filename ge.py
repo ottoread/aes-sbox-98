@@ -21,7 +21,12 @@ from checker import check, parse
 
 GE = {"NAND": 1.0, "NOR": 1.0, "AND": 1.33, "OR": 1.33, "XOR": 2.33, "XNOR": 2.33,
       "MUX": 2.33, "NMUX": 2.33, "NOT": 0.67}
+# Nangate 45nm open cell library, X1 cells, NAND2_X1 = 1 (NMUX = MUX2 + INV)
+N45 = {"NAND": 1.0, "NOR": 1.0, "AND": 1.33, "OR": 1.33, "XOR": 2.0, "XNOR": 2.0,
+       "MUX": 2.33, "NMUX": 3.0, "NOT": 0.67}
+TABLES = {"me": GE, "n45": N45}
 FLIP = {"XOR": "XNOR", "XNOR": "XOR"}
+INVERT = {"AND": "NAND", "OR": "NOR", "NMUX": "MUX"}
 
 
 def to_nand(text):
@@ -33,8 +38,8 @@ def to_nand(text):
     outs = {f"S{k}" for k in range(8)}
     for g in gates:
         us = users.get(g[0], [])
-        if g[1] in ("AND", "OR") and g[0] not in outs and us and all(u[1] in FLIP for u in us):
-            g[1] = "NAND" if g[1] == "AND" else "NOR"
+        if g[1] in INVERT and g[0] not in outs and us and all(u[1] in FLIP for u in us):
+            g[1] = INVERT[g[1]]
             for u in us:
                 u[1] = FLIP[u[1]]
     return "\n".join(f"{o} = {op}({', '.join(a)})" for o, op, a in gates) + "\n"
@@ -44,13 +49,14 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="GE area with the Maximov-Ekdahl table")
     ap.add_argument("files", nargs="+")
     ap.add_argument("--save")
+    ap.add_argument("--table", choices=sorted(TABLES), default="me")
     a = ap.parse_args()
     for path in a.files:
         out = to_nand(open(path).read())
         r = check(out)
         assert r["ok"], f"{path}: NAND conversion broke the circuit"
         c = r["counts"]
-        area = sum(GE[op] * n for op, n in c.items())
+        area = sum(TABLES[a.table][op] * n for op, n in c.items())
         cells = sum(n for op, n in c.items() if op != "NOT")
         print(f"{area:7.2f} GE  cells {cells:3d}  depth {r['depth']:2d}  "
               + " ".join(f"{n}{op}" for op, n in sorted(c.items())) + f"   {path}")

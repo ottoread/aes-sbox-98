@@ -26,7 +26,7 @@ from multiprocessing import Pool
 
 from cells_scan import emit, live, rewrite
 from checker import check
-from ge import GE, to_nand
+from ge import TABLES, to_nand
 from walk import NL, Net
 
 
@@ -44,6 +44,7 @@ def score(net, ge=False):
     for s in range(8):
         by[tt[s]] = s
     absorbed = ands = 0
+    gain = 0.0
     for m in net.alive:
         if op[m] != "AND":
             continue
@@ -65,12 +66,18 @@ def score(net, ge=False):
                 ok = False
                 break
         absorbed += ok
+        if ok:                              # n45: k XORs -> k MUXes, one NAND gone
+            gain += max(0.0, 1 - 0.33 * len(users[m]))
+    if ge == "n45":                         # XOR 2.00, MUX 2.33, NAND/NOR 1.00
+        mux = sum(1 for g in net.alive if op[g] in ("MUX", "NMUX"))
+        nl = sum(1 for g in net.alive if op[g] in NL)
+        return round(2.0 * (len(net.alive) - nl) + 2.33 * mux + (nl - mux) - gain, 2)
     if ge:                                  # XOR/XNOR/MUX 2.33, NAND 1.00
         return round(2.33 * (len(net.alive) - ands) + ands - absorbed, 2)
     return len(net.alive) - absorbed
 
 
-def to_cells(net):
+def to_cells(net, n45=False):
     """Apply the absorptions for real, one AND at a time on a generic netlist,
     re-checking each against the circuit as already rewritten; then let
     cells_scan.rewrite look for anything else. Returns rewrite()'s tuple."""
@@ -108,24 +115,24 @@ def to_cells(net):
             else:
                 plan = None
                 break
-        if plan and m not in outs:
+        if plan and m not in outs and (not n45 or len(plan) <= 3):
             for g, name, args in plan:      # users are rewritten together, so no
                 op[g], ins[g] = name, args  # rewrite can depend on a later one
     return rewrite(emit(op, ins, outs))
 
 
-def area(text):
+def area(text, table="me"):
     c = check(to_nand(text))["counts"]
-    return round(sum(GE[o] * n for o, n in c.items()), 2)
+    return round(sum(TABLES[table][o] * n for o, n in c.items()), 2)
 
 
 def run(job):
     path, seconds, seed, patience, ge = job
-    key = (lambda r: (area(r[5]), r[1])) if ge else (lambda r: (r[1], r[3]))
+    key = (lambda r: (area(r[5], ge), r[1])) if ge else (lambda r: (r[1], r[3]))
     net, rng = Net(open(path).read()), random.Random(seed)
     start = len(net.alive)
     best, best_score, since = clone(net), score(net, ge), 0
-    real = to_cells(net)                        # (start, cells, two, depth, used, out)
+    real = to_cells(net, ge == "n45")                 # (start, cells, two, depth, used, out)
     stop, steps = time.time() + seconds, 0
     while time.time() < stop:
         for _ in range(500):
@@ -136,7 +143,7 @@ def run(job):
             s = score(net, ge)
             if s <= best_score:
                 if s < best_score:
-                    r = to_cells(net)
+                    r = to_cells(net, ge == "n45")
                     if key(r) < key(real):
                         real = r
                 best, best_score, since = clone(net), s, 0
@@ -145,7 +152,7 @@ def run(job):
                 if since > patience:
                     net, since = clone(best), 0
         steps += 500
-    return real[1], area(real[5]), real[3], start, best_score, steps, path, seed, real[5]
+    return real[1], area(real[5], ge or "me"), real[3], start, best_score, steps, path, seed, real[5]
 
 
 if __name__ == "__main__":
@@ -156,10 +163,14 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--patience", type=int, default=40)
     ap.add_argument("--ge", action="store_true", help="optimise GE area instead of cell count")
+    ap.add_argument("--n45", action="store_true", help="optimise Nangate 45nm cell area")
     ap.add_argument("--procs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     a = ap.parse_args()
-    os.makedirs("out/ge_walk" if a.ge else "out/cells_walk", exist_ok=True)
-    jobs = [(f, a.seconds, a.seed + s, a.patience, a.ge) for f in a.files for s in range(a.seeds)]
+    mode = "n45" if a.n45 else "me" if a.ge else None
+    a.ge = bool(mode)
+    wdir = {"n45": "out/n45_walk", "me": "out/ge_walk", None: "out/cells_walk"}[mode]
+    os.makedirs(wdir, exist_ok=True)
+    jobs = [(f, a.seconds, a.seed + s, a.patience, mode) for f in a.files for s in range(a.seeds)]
     best, hist = None, {}
     with Pool(min(a.procs, len(jobs))) as pool:
         for cells, two, depth, start, est, steps, path, seed, out in pool.imap_unordered(run, jobs):
@@ -169,11 +180,11 @@ if __name__ == "__main__":
             print(f"{stem} seed {seed}: {start} gates -> cells {cells} (est {est}), "
                   f"{gearea:.2f} GE, depth {depth}, {steps} steps", flush=True)
             head = f"# walk_cells.py on {path}, seed {seed}, {a.seconds:g}s\n"
-            with open(f"out/ge_walk/{gearea:.2f}_{stem}_s{seed}.txt" if a.ge else f"out/cells_walk/{cells}_{stem}_s{seed}.txt", "w") as fh:
+            with open(f"{wdir}/{gearea:.2f}_{stem}_s{seed}.txt" if a.ge else f"{wdir}/{cells}_{stem}_s{seed}.txt", "w") as fh:
                 fh.write(head + out)
             rank = (gearea, cells, depth) if a.ge else (cells, depth)
             if best is None or rank < best:
                 best = rank
-                with open("out/ge_best.txt" if a.ge else "out/cells_best.txt", "w") as fh:
+                with open({"n45": "out/n45_best.txt", "me": "out/ge_best.txt", None: "out/cells_best.txt"}[mode], "w") as fh:
                     fh.write(head + out)
     print(f"best {best}; cells:", " ".join(f"{g}:{c}" for g, c in sorted(hist.items())))
